@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The M/M/1 Queue</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #e9e9e9; }
+  header { position: sticky; top: 0; z-index: 1; background: #fff; padding: 0.75rem 1.25rem; border-bottom: 1px solid #ddd; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  h1 { font-size: 1.2rem; margin: 0; }
+  .meta { font-size: 0.9rem; color: #555; }
+  a.button { padding: 0.45rem 1rem; background: #1f6feb; color: #fff; border-radius: 6px; text-decoration: none; }
+  #pages { display: flex; flex-direction: column; align-items: center; gap: 1rem; padding: 1rem; }
+  #pages canvas { width: min(100%, 900px); height: auto; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+  #status { text-align: center; padding: 2rem; color: #555; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>The M/M/1 Queue</h1>
+    <div class="meta">Andrew Delph - Stochastic Processes - Blog</div>
+  </div>
+  <a class="button" href="project.pdf" download>Download PDF</a>
+</header>
+<div id="status">Loading…</div>
+<div id="pages"></div>
+<script type="module">
+  // Render with PDF.js so the PDF shows in the page regardless of the browser's PDF download setting.
+  import * as pdfjsLib from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+
+  const status = document.getElementById('status');
+  const container = document.getElementById('pages');
+  try {
+    const pdf = await pdfjsLib.getDocument('project.pdf').promise;
+    const pages = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const canvas = document.createElement('canvas');
+      container.appendChild(canvas);
+      pages.push({ page: await pdf.getPage(n), canvas });
+    }
+    status.remove();
+
+    // Draw each page at exactly the number of device pixels it occupies on screen,
+    // so text is never stretched (blurry). Redraw when the size or zoom changes.
+    let generation = 0;
+    async function renderAll() {
+      const gen = ++generation;
+      const dpr = window.devicePixelRatio || 1;
+      for (const p of pages) {
+        // PDF.js refuses to start a render on a canvas until the previous one has fully stopped.
+        if (p.task) { p.task.cancel(); await p.task.promise.catch(() => {}); }
+        if (gen !== generation) return; // a newer redraw has taken over
+        const scale = p.canvas.clientWidth * dpr / p.page.getViewport({ scale: 1 }).width;
+        const viewport = p.page.getViewport({ scale });
+        p.canvas.width = Math.floor(viewport.width);
+        p.canvas.height = Math.floor(viewport.height);
+        p.task = p.page.render({ canvasContext: p.canvas.getContext('2d'), viewport });
+        await p.task.promise.catch(e => { if (e?.name !== 'RenderingCancelledException') throw e; });
+      }
+    }
+    await renderAll();
+    let timer;
+    window.addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(renderAll, 150); });
+  } catch (e) {
+    status.innerHTML = 'Could not display the PDF here. <a href="project.pdf">Open the PDF</a>.';
+  }
+</script>
+</body>
+</html>
